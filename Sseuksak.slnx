@@ -1,0 +1,9 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/Sseuksak.App/Sseuksak.App.csproj" />
+    <Project Path="src/Sseuksak.Core/Sseuksak.Core.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/Sseuksak.Tests/Sseuksak.Tests.csproj" />
+  </Folder>
+</Solution>
