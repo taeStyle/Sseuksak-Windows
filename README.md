@@ -1,6 +1,8 @@
 # 쓱싹 for Windows
 
-맥용 [쓱싹](https://github.com/taeStyle/Sseuksak)의 Windows 11 버전 (작업 중, 비공개).
+맥용 [쓱싹](https://github.com/taeStyle/Sseuksak)의 Windows 11 버전.
+
+**소개 페이지:** [itchworks.net/sseuksak](https://itchworks.net/sseuksak) · **내려받기:** [Releases](https://github.com/taeStyle/Sseuksak-Windows/releases/latest)
 작업 표시줄 알림 영역에 머물면서 정해진 때에 조용히 검사하고, 청소할 때가 되면 아이콘에 주황 점을 띄운다.
 지우는 것은 없고 모두 **휴지통으로** 옮긴다.
 
@@ -80,3 +82,7 @@ dotnet publish src/Sseuksak.App -c Release -r win-x64 --self-contained -p:Publis
 - 서명하지 않은 exe라서 Windows SmartScreen이 막을 수 있다. **추가 정보 → 실행**을 눌러야 한다.
 - Windows 11은 새 트레이 아이콘을 숨긴다. 작업 표시줄의 **^** 안에 있다. 늘 보이게 하려면 **설정 → 개인 설정 → 작업 표시줄 → 기타 시스템 트레이 아이콘**에서 쓱싹을 켠다.
 - 실행 인자 `--background`는 창 없이 트레이에만 뜬다(Windows 시작 시 실행이 쓴다).
+
+## 라이선스
+
+[MIT](LICENSE)
