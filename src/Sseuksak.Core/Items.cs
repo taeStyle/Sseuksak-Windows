@@ -111,7 +111,9 @@ public sealed class ScanResult
     public IEnumerable<Item> Of(Category c) => Items.Where(i => i.Kind.Category() == c);
     public long Total(Category c) => Of(c).Where(i => i.Counted).Sum(i => i.Size);
     public long All => Items.Where(i => i.Counted).Sum(i => i.Size);
-    public long JunkTotal => Categories.Junk.Sum(Total);
+    /// 청소할 때인지 정하는 합계. 저절로 쌓이는 것만 보고, 휴지통은 뺀다.
+    /// 쓱싹이 옮긴 것이 휴지통에 쌓이므로, 휴지통까지 세면 청소한 뒤에도 주황 점이 사라지지 않는다.
+    public long JunkTotal => Categories.Junk.Sum(Total) - Items.Where(i => i.Kind == Kind.RecycleBin && i.Counted).Sum(i => i.Size);
 
     /// 같은 내용끼리 묶은 중복. 묶음마다 원본(Counted == false)이 맨 앞.
     public List<List<Item>> DuplicateGroups =>

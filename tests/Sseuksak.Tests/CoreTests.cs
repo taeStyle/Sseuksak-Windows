@@ -267,7 +267,9 @@ public class ScanAndCleanTests : IDisposable
         Assert.True(Due.Preselected(One("old.tmp")!, t.Now));
         Assert.False(Due.Preselected(bin, t.Now));
         Assert.False(Due.Preselected(backup, t.Now));
-        Assert.Equal(r.Total(Category.System) + r.Total(Category.Dev) + r.Total(Category.Installers), r.JunkTotal);
+        // 청소할 때인지는 저절로 쌓이는 것만 보고, 휴지통은 뺀다(청소하면 휴지통이 커지므로)
+        Assert.Equal(r.Total(Category.System) + r.Total(Category.Dev) + r.Total(Category.Installers) - bin.Size, r.JunkTotal);
+        Assert.Equal(r.All - r.Total(Category.IPhone), r.JunkTotal + bin.Size);
     }
 
     [Fact]
