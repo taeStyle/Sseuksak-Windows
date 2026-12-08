@@ -270,3 +270,18 @@ public static partial class Platform
     public static void BeginBackgroundMode() => SetThreadPriority(GetCurrentThread(), 0x00010000);
     public static void EndBackgroundMode() => SetThreadPriority(GetCurrentThread(), 0x00020000);
 }
+
+public static partial class Platform
+{
+    /// 그 이름의 프로세스 중 화면에 창을 가진 것이 있는지. 시작 부스트로 뒤에서만 도는 브라우저는 창이 없다.
+    public static bool HasWindow(string processName)
+    {
+        var any = false;
+        foreach (var p in System.Diagnostics.Process.GetProcessesByName(processName))
+        {
+            try { if (p.MainWindowHandle != IntPtr.Zero) any = true; } catch { }
+            finally { p.Dispose(); }
+        }
+        return any;
+    }
+}

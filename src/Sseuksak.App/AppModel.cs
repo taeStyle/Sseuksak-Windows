@@ -104,10 +104,14 @@ sealed class AppModel
 
     public IReadOnlyList<Item> ToMove => [.. Selection.Items()];
 
-    /// 켜져 있어서 캐시를 건너뛸 브라우저 이름.
-    public IEnumerable<string> RunningBrowsers(IEnumerable<Item> items) =>
-        items.Where(i => i.Process != null && System.Diagnostics.Process.GetProcessesByName(i.Process).Length > 0)
-             .Select(i => i.Title?.Split(' ')[0] ?? i.Process!).Distinct();
+    /// 켜져 있어서 캐시를 건너뛸 브라우저 이름. Background 는 창 없이 뒤에서만 도는 것(시작 부스트 등).
+    public (List<string> Open, List<string> Background) RunningBrowsers(IEnumerable<Item> items)
+    {
+        var running = items.Where(i => i.Process != null && System.Diagnostics.Process.GetProcessesByName(i.Process).Length > 0)
+                           .Select(i => (name: i.Title?.Split(' ')[0] ?? i.Process!, proc: i.Process!)).Distinct().ToList();
+        return ([.. running.Where(b => Platform.HasWindow(b.proc)).Select(b => b.name).Distinct()],
+                [.. running.Where(b => !Platform.HasWindow(b.proc)).Select(b => b.name).Distinct()]);
+    }
 
     public void CleanSelected(IntPtr owner)
     {

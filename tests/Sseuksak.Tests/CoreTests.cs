@@ -375,6 +375,24 @@ public class ScanAndCleanTests : IDisposable
     }
 
     [Fact]
+    public void 창_없이_뒤에서_도는_브라우저는_따로_알린다()
+    {
+        Fixture();
+        var r = t.Scanner().Scan();
+        var chrome = r.Items.First(i => i.Process == "chrome");
+        var edge = r.Items.Where(i => i.Process == "msedge").ToList();
+        var rep = Cleaner.Clean([chrome, .. edge], t.Context(running: _ => true, window: n => n == "chrome"));
+        Assert.Equal(0, rep.Count);
+        Assert.Equal(["Chrome"], rep.Browsers.ToArray());
+        Assert.Equal(["Edge"], rep.BackgroundBrowsers.ToArray());
+        Assert.Equal(edge.Count, rep.BrowserSkips["Edge"]);
+        var lines = rep.SkipLines();
+        Assert.Contains(lines, l => l.StartsWith("Chrome 이(가) 켜져 있어 캐시를 건너뜀 1개"));
+        Assert.Contains(lines, l => l.StartsWith($"Edge 이(가) 창 없이 뒤에서 실행 중이라 캐시를 건너뜀 {edge.Count}개") && l.Contains("시작 부스트"));
+        Assert.True(edge.All(e => Directory.Exists(e.Path)));
+    }
+
+    [Fact]
     public void 진짜로_잠긴_파일을_알아챈다()
     {
         var p = t.Write(@"AppData\Local\Temp\busy\a.bin", 1000);

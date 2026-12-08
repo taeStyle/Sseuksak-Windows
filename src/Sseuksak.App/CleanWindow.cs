@@ -312,8 +312,8 @@ sealed partial class CleanWindow : Window
 
         string? note = c switch
         {
-            Category.System => T("브라우저 캐시는 그 브라우저가 켜져 있으면 건너뛰어요. 휴지통은 크기만 세고, 비우기는 직접 해 주세요.",
-                                 "Browser caches are skipped while that browser is open. The Recycle Bin is only counted — empty it yourself."),
+            Category.System => T("브라우저 캐시는 그 브라우저가 켜져 있으면 건너뛰어요(창을 닫아도 시작 부스트로 뒤에서 돌면 마찬가지예요). 휴지통은 크기만 세고, 비우기는 직접 해 주세요.",
+                                 "Browser caches are skipped while that browser is running, even in the background (Startup boost). The Recycle Bin is only counted — empty it yourself."),
             Category.Dev => T("지워도 다음에 필요할 때 다시 내려받아요. 처음 빌드가 조금 느려질 수 있어요.", "They are downloaded again when needed. Your next build may be a little slower."),
             Category.Installers => T("다운로드 폴더 바로 아래의 설치 파일이에요. 2주가 지난 것만 미리 골라 두었어요.", "Installers directly in Downloads. Only ones older than two weeks are preselected."),
             Category.IPhone => T("백업을 옮기면 그 기기를 이 백업으로 되돌릴 수 없어요. 직접 확인하고 골라 주세요.", "Without a backup you can’t restore that device from it. Check before you pick."),
@@ -418,13 +418,15 @@ sealed partial class CleanWindow : Window
         var lines = Trashable.Select(c => (c, list: items.Where(i => i.Kind.Category() == c).ToList()))
                                       .Where(x => x.list.Count > 0)
                                       .Select(x => $"•  {x.c.Name()}  —  {T($"{x.list.Count}개", $"{x.list.Count} items")}, {Format.Size(x.list.Sum(i => i.Size))}");
-        var browsers = model.RunningBrowsers(items).ToList();
+        var (browsers, background) = model.RunningBrowsers(items);
         var msg = T($"{Format.Size(items.Sum(i => i.Size))}를 휴지통으로 옮길까요?", $"Move {Format.Size(items.Sum(i => i.Size))} to the Recycle Bin?") + "\n\n" + string.Join("\n", lines) + "\n\n"
                 + T("영구 삭제하지 않아요. 휴지통에서 언제든 되돌릴 수 있어요.\n사용 중인 파일과 휴지통에 들어가지 않는 것은 건너뛰어요.",
                     "Nothing is permanently deleted. You can restore everything from the Recycle Bin.\nFiles in use and anything too big for the Recycle Bin are skipped.");
         if (browsers.Count > 0)
             msg += "\n\n" + T($"{string.Join(", ", browsers)} 이(가) 켜져 있어서 그 캐시는 건너뛰어요. 브라우저를 닫으면 함께 정리할 수 있어요.",
                               $"{string.Join(", ", browsers)} is open, so its cache will be skipped. Close it to include the cache.");
+        if (background.Count > 0)
+            msg += "\n\n" + CleanReport.BackgroundLine(background, before: true);
         var ok = MessageBox.Show(this, msg, T("휴지통으로 옮기기", "Move to Recycle Bin"), MessageBoxButton.OKCancel, MessageBoxImage.Question, MessageBoxResult.Cancel);
         if (ok != MessageBoxResult.OK) return;
         page = null;

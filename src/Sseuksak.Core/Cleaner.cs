@@ -14,8 +14,25 @@ public sealed class CleanReport
     public List<(string Path, SkipReason Reason)> Skipped { get; } = [];
     /// 켜져 있어서 건너뛴 브라우저 이름
     public SortedSet<string> Browsers { get; } = new(StringComparer.OrdinalIgnoreCase);
+    /// 창은 모두 닫혔는데 뒤에서 돌고 있어서(시작 부스트, 백그라운드 실행) 건너뛴 브라우저 이름
+    public SortedSet<string> BackgroundBrowsers { get; } = new(StringComparer.OrdinalIgnoreCase);
+    /// 브라우저마다 건너뛴 캐시 수
+    public Dictionary<string, int> BrowserSkips { get; } = new(StringComparer.OrdinalIgnoreCase);
 
     public int CountOf(SkipReason r) => Skipped.Count(s => s.Reason == r);
+
+    /// 창은 닫혔지만 뒤에서 도는 브라우저 안내. 확인 창에서도 쓴다.
+    /// before 는 옮기기 전 확인 창에서 쓸 때(“건너뛰어요”), 아니면 결과(“건너뜀 N개”).
+    public static string BackgroundLine(IEnumerable<string> names, int? count = null, bool before = false)
+    {
+        var n = string.Join(", ", names);
+        var c = count is { } k ? T($" {k}개", $" ({k})") : "";
+        var tip = T("브라우저 설정의 ‘시작 부스트’나 ‘닫은 뒤에도 백그라운드에서 계속 실행’을 끄면 함께 정리돼요",
+                    "Turn off ‘Startup boost’ or ‘Continue running background apps when closed’ in its settings to include them");
+        return before
+            ? T($"{n} 이(가) 창은 닫혀 있지만 뒤에서 실행 중이라 그 캐시는 건너뛰어요. ", $"{n} has no open window but keeps running in the background, so its cache will be skipped. ") + tip + "."
+            : T($"{n} 이(가) 창 없이 뒤에서 실행 중이라 캐시를 건너뜀{c}. ", $"Skipped caches{c} because {n} keeps running in the background with no window. ") + tip;
+    }
 
     /// 건너뛴 이유를 사람이 읽을 글로.
     public List<string> SkipLines()
@@ -23,9 +40,12 @@ public sealed class CleanReport
         var lines = new List<string>();
         void Line(SkipReason r, string ko, string en) { var n = CountOf(r); if (n > 0) lines.Add(T($"{ko} {n}개", $"{en}: {n}")); }
         Line(SkipReason.Locked, "사용 중이라 건너뜀", "Skipped, in use");
+        int Skips(IEnumerable<string> names) => names.Sum(n => BrowserSkips.GetValueOrDefault(n));
         if (Browsers.Count > 0)
-            lines.Add(T($"{string.Join(", ", Browsers)} 이(가) 켜져 있어 캐시를 건너뜀 {CountOf(SkipReason.BrowserRunning)}개",
-                        $"Skipped caches while {string.Join(", ", Browsers)} is open: {CountOf(SkipReason.BrowserRunning)}"));
+            lines.Add(T($"{string.Join(", ", Browsers)} 이(가) 켜져 있어 캐시를 건너뜀 {Skips(Browsers)}개",
+                        $"Skipped caches while {string.Join(", ", Browsers)} is open: {Skips(Browsers)}"));
+        if (BackgroundBrowsers.Count > 0)
+            lines.Add(BackgroundLine(BackgroundBrowsers, Skips(BackgroundBrowsers)));
         Line(SkipReason.TooBig, "휴지통에 들어가지 않아 건너뜀", "Skipped, too big for the Recycle Bin");
         Line(SkipReason.NoRecycleBin, "휴지통이 꺼진 드라이브라 건너뜀", "Skipped, Recycle Bin is turned off");
         Line(SkipReason.NotFixedDrive, "내부 드라이브가 아니라 건너뜀", "Skipped, not an internal drive");
@@ -46,6 +66,8 @@ public sealed class CleanContext
     public Func<string, RecycleBinInfo> RecycleBinOf { get; init; } = Platform.GetRecycleBinInfo;
     public Func<string, bool> IsLocked { get; init; } = Platform.IsLocked;
     public Func<string, bool> IsProcessRunning { get; init; } = name => System.Diagnostics.Process.GetProcessesByName(name).Length > 0;
+    /// 그 이름의 프로세스 중 창이 있는 것이 있는지. 없으면 뒤에서만 도는 것이다.
+    public Func<string, bool> HasWindow { get; init; } = Platform.HasWindow;
     /// 제거 프로그램이 끝나고 Uninstall 키가 사라진 앱(Item.Path). 이 앱의 남은 파일만 옮길 수 있다.
     public IReadOnlySet<string> RemovedApps { get; init; } = new HashSet<string>();
 }
@@ -83,7 +105,12 @@ public static class Cleaner
             if (reason is { } why)
             {
                 r.Skipped.Add((item.Path, why));
-                if (why == SkipReason.BrowserRunning && item.Title != null) r.Browsers.Add(item.Title.Split(' ')[0]);
+                if (why == SkipReason.BrowserRunning && item.Title != null)
+                {
+                    var name = item.Title.Split(' ')[0];
+                    (item.Process is { } proc && !ctx.HasWindow(proc) ? r.BackgroundBrowsers : r.Browsers).Add(name);
+                    r.BrowserSkips[name] = r.BrowserSkips.GetValueOrDefault(name) + 1;
+                }
                 continue;
             }
             try { ctx.Trash(item.Path); }
