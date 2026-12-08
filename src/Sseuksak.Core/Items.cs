@@ -47,6 +47,7 @@ public enum Kind
     Installer,
     IosBackup,
     BigFile, Duplicate,
+    App, Leftover,
 }
 
 public static class Kinds
@@ -58,6 +59,7 @@ public static class Kinds
         Kind.Installer => Core.Category.Installers,
         Kind.IosBackup => Core.Category.IPhone,
         Kind.BigFile => Core.Category.BigFiles,
+        Kind.App or Kind.Leftover => Core.Category.Apps,
         _ => Core.Category.Duplicates,
     };
 
@@ -76,6 +78,8 @@ public static class Kinds
         Kind.Installer => T("설치 파일", "Installer"),
         Kind.IosBackup => T("기기 백업", "Device backup"),
         Kind.BigFile => T("큰 파일", "Large file"),
+        Kind.App => T("앱", "App"),
+        Kind.Leftover => T("남은 파일", "Leftover"),
         _ => T("사본", "Copy"),
     };
 
@@ -97,8 +101,11 @@ public sealed record Item(string Path, long Size, Kind Kind)
     public DateTime? LastUsed { get; init; }
     /// 브라우저 캐시라면 그 브라우저 프로세스 이름(chrome, msedge, firefox). 켜져 있으면 건너뛴다.
     public string? Process { get; init; }
+    /// 앱이라면 그 앱의 Uninstall 정보.
+    public InstalledApp? App { get; init; }
     /// 휴지통 안의 것은 다시 휴지통으로 옮길 수 없다. 비우기는 사용자가 직접 한다.
-    public bool Movable => Kind != Kind.RecycleBin;
+    /// 앱과 남은 파일은 휴지통 단추로 옮기지 않는다. 앱 지우기 화면에서 제거 프로그램을 돌린 뒤에만 옮긴다.
+    public bool Movable => Kind is not (Kind.RecycleBin or Kind.App or Kind.Leftover);
 
     public string Name => Title ?? (Kind.ShowsKindName() ? Kind.Name() : System.IO.Path.GetFileName(Path));
 }
@@ -114,6 +121,12 @@ public sealed class ScanResult
     /// 청소할 때인지 정하는 합계. 저절로 쌓이는 것만 보고, 휴지통은 뺀다.
     /// 쓱싹이 옮긴 것이 휴지통에 쌓이므로, 휴지통까지 세면 청소한 뒤에도 주황 점이 사라지지 않는다.
     public long JunkTotal => Categories.Junk.Sum(Total) - Items.Where(i => i.Kind == Kind.RecycleBin && i.Counted).Sum(i => i.Size);
+
+    /// 설치한 앱(남은 파일 제외). 안 쓴 앱이 먼저, 그다음 큰 것.
+    public List<Item> Apps => [.. Items.Where(i => i.Kind == Kind.App).OrderByDescending(i => i.Counted).ThenByDescending(i => i.Size + LeftoverSize(i))];
+    public List<Item> UnusedApps => [.. Apps.Where(i => i.Counted)];
+    public List<Item> LeftoversOf(Item app) => [.. Items.Where(i => i.Kind == Kind.Leftover && string.Equals(i.Group, app.Path, StringComparison.OrdinalIgnoreCase))];
+    public long LeftoverSize(Item app) => LeftoversOf(app).Sum(i => i.Size);
 
     /// 같은 내용끼리 묶은 중복. 묶음마다 원본(Counted == false)이 맨 앞.
     public List<List<Item>> DuplicateGroups =>

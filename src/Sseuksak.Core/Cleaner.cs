@@ -46,6 +46,8 @@ public sealed class CleanContext
     public Func<string, RecycleBinInfo> RecycleBinOf { get; init; } = Platform.GetRecycleBinInfo;
     public Func<string, bool> IsLocked { get; init; } = Platform.IsLocked;
     public Func<string, bool> IsProcessRunning { get; init; } = name => System.Diagnostics.Process.GetProcessesByName(name).Length > 0;
+    /// 제거 프로그램이 끝나고 Uninstall 키가 사라진 앱(Item.Path). 이 앱의 남은 파일만 옮길 수 있다.
+    public IReadOnlySet<string> RemovedApps { get; init; } = new HashSet<string>();
 }
 
 public static class Cleaner
@@ -101,7 +103,9 @@ public static class Cleaner
     static SkipReason? Check(Item item, CleanContext ctx, HashSet<string> keep)
     {
         var path = item.Path;
-        if (!item.Movable || !Safety.IsSafeToTrash(path, item.Kind, ctx.Home) || Safety.IsExcluded(path, ctx.Exclusions)) return SkipReason.Refused;
+        // 남은 파일은 그 앱을 제거한 것이 확인됐을 때만 옮긴다
+        bool leftoverOk = item.Kind == Kind.Leftover && item.Group is { } app && ctx.RemovedApps.Contains(app);
+        if ((!item.Movable && !leftoverOk) || !Safety.IsSafeToTrash(path, item.Kind, ctx.Home) || Safety.IsExcluded(path, ctx.Exclusions)) return SkipReason.Refused;
         if (keep.Contains(path)) return SkipReason.LastCopy;
         bool isFile = File.Exists(path), isDir = Directory.Exists(path);
         if (!isFile && !isDir) return SkipReason.Missing;

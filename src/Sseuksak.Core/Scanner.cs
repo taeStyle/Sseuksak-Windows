@@ -67,6 +67,15 @@ public sealed class Scanner(UserPaths paths)
 
     public const string RecycleBinPath = "::RecycleBin";
 
+    /// 큰 파일·중복·앱까지 찾는다. 끄면 1단계 항목만.
+    public bool Deep { get; init; } = true;
+    public long BigMin { get; init; } = 200_000_000;
+    public long DupMin { get; init; } = Duplicates.MinSize;
+    public TimeSpan BigAge { get; init; } = TimeSpan.FromDays(365);
+    public Func<List<InstalledApp>> InstalledApps { get; init; } = AppList.Read;
+    public Func<Dictionary<string, DateTime>> Launches { get; init; } = AppList.ReadLaunches;
+    public Func<InstalledApp, bool> IsRunning { get; init; } = AppList.IsRunning;
+
     public ScanResult Scan(CancellationToken ct = default)
     {
         var items = new List<Item>();
@@ -76,7 +85,7 @@ public sealed class Scanner(UserPaths paths)
         {
             ct.ThrowIfCancellationRequested();
             path = Safety.Norm(path);
-            if (seen.Contains(path) || Safety.IsExcluded(path, Exclusions) || (kind != Kind.RecycleBin && FileSizes.IsLink(path))) return false;
+            if (seen.Contains(path) || Safety.IsExcluded(path, Exclusions) || (!path.StartsWith("::") && FileSizes.IsLink(path))) return false;
             var m = size is null ? FileSizes.Measure(path) : (size.Value, newest ?? DateTime.MinValue);
             if (m.Item1 <= 0) return false;
             var item = new Item(path, m.Item1, kind) { Modified = m.Item2 == DateTime.MinValue ? null : m.Item2 };
@@ -146,8 +155,98 @@ public sealed class Scanner(UserPaths paths)
                 });
             }
 
+        if (Deep) { ScanApps(Add, ct); ScanUserFiles(Add, ct); }
+
         items.Sort((a, b) => b.Size.CompareTo(a.Size));
         return new ScanResult { Items = items, Date = Now };
+    }
+
+    public delegate bool Adder(string path, Kind kind, Func<Item, Item>? edit = null, long? size = null, DateTime? newest = null);
+
+    /// 설치한 앱과 그 앱이 AppData 에 남긴 폴더. 180일 넘게 안 쓴 앱만 합계에 넣는다.
+    void ScanApps(Adder add, CancellationToken ct)
+    {
+        List<InstalledApp> all;
+        try { all = [.. InstalledApps().Where(AppList.Listable)]; } catch { return; }
+        var launches = Launches();
+        foreach (var app in all)
+        {
+            ct.ThrowIfCancellationRequested();
+            var used = IsRunning(app) ? Now : AppList.LastUsed(app, launches);
+            bool unused = used is { } u && u < Now - AppList.UnusedAge;
+            long size = app.EstimatedSize;
+            if (size <= 0 && app.InstallLocation is { } loc && Directory.Exists(loc)) size = FileSizes.Size(loc);
+            var key = @"::App\" + app.Id;
+            var added = add(key, Kind.App, i => i with
+            {
+                Title = app.Name, Info = app.Publisher, LastUsed = used, Counted = unused, Group = key, App = app,
+            }, size: Math.Max(size, 1));
+            if (!added) continue;
+            foreach (var l in AppList.Leftovers(app, Paths, all))
+                if (Safety.IsSafeToTrash(l, Kind.Leftover, Paths.Home))
+                    add(l, Kind.Leftover, i => i with { Group = key, Counted = unused, Title = Safety.Norm(l)[(Paths.Home.Length + 1)..] });
+        }
+    }
+
+    /// 사용자 폴더를 훑어 중복과 오래된 큰 파일을 찾는다. AppData, 숨은 폴더, 개발 도구 폴더, 바로가기는 들어가지 않는다.
+    void ScanUserFiles(Adder add, CancellationToken ct)
+    {
+        var candidates = new List<FileInfo>();
+        Walk(Paths.Home, 0);
+        void Walk(string dir, int depth)
+        {
+            ct.ThrowIfCancellationRequested();
+            IEnumerable<FileSystemInfo> entries;
+            try { entries = new DirectoryInfo(dir).EnumerateFileSystemInfos(); } catch { return; }
+            foreach (var e in entries)
+            {
+                try
+                {
+                    var attr = e.Attributes;
+                    if ((attr & (FileAttributes.ReparsePoint | FileAttributes.System)) != 0) continue;
+                    if ((attr & FileAttributes.Hidden) != 0 && depth > 0) continue;
+                    if (e is DirectoryInfo d)
+                    {
+                        if (Safety.IsUserFile(Path.Combine(d.FullName, "x"), Paths.Home) && !Safety.IsExcluded(d.FullName, Exclusions)) Walk(d.FullName, depth + 1);
+                    }
+                    else if (e is FileInfo f && f.Length >= Math.Min(DupMin, BigMin)
+                             && (attr & (FileAttributes.Offline | (FileAttributes)0x00400000 | (FileAttributes)0x00040000)) == 0
+                             && Safety.IsUserFile(f.FullName, Paths.Home))
+                        candidates.Add(f);
+                }
+                catch { }
+            }
+        }
+
+        var taken = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        // 중복을 먼저. 가장 먼저 만든 것을 원본으로 남긴다.
+        foreach (var group in Duplicates.Find(candidates.Where(f => f.Length >= DupMin).Select(f => f.FullName)))
+        {
+            ct.ThrowIfCancellationRequested();
+            var sorted = group.OrderBy(p => File.GetCreationTime(p)).ThenBy(p => p, StringComparer.OrdinalIgnoreCase).ToList();
+            var key = sorted[0];
+            for (int i = 0; i < sorted.Count; i++)
+            {
+                var original = i == 0;
+                var fi = new FileInfo(sorted[i]);
+                if (add(sorted[i], Kind.Duplicate, it => it with
+                {
+                    Group = key, Counted = !original, Modified = fi.LastWriteTime,
+                    Info = original ? L.T("원본으로 남겨 둘 것", "Original to keep") : L.T($"{sorted.Count}개 중 사본", $"Copy of {sorted.Count}"),
+                }, size: fi.Length, newest: fi.LastWriteTime))
+                    taken.Add(sorted[i]);
+            }
+        }
+        // 중복이 아닌 오래된 큰 파일
+        foreach (var f in candidates)
+        {
+            if (f.Length < BigMin || taken.Contains(f.FullName)) continue;
+            var used = f.LastAccessTime > f.LastWriteTime ? f.LastAccessTime : f.LastWriteTime;
+            if (used >= Now - BigAge) continue;
+            var days = Format.DaysBetween(used, Now);
+            add(f.FullName, Kind.BigFile, it => it with { LastUsed = used, Modified = f.LastWriteTime, Info = L.T($"{days}일 동안 안 열었어요", $"Not opened for {days} days") },
+                size: f.Length, newest: f.LastWriteTime);
+        }
     }
 
     IEnumerable<(string Name, string Process, string UserData, string[] Folders)> Browsers()

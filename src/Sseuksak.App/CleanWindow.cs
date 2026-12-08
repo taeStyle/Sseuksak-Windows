@@ -12,11 +12,13 @@ using static Sseuksak.Core.L;
 
 namespace Sseuksak.App;
 
-sealed class CleanWindow : Window
+sealed partial class CleanWindow : Window
 {
     readonly AppModel model;
     /// null 이면 요약, 아니면 그 분류의 목록
     Category? page;
+    /// 용량 지도를 보고 있는지
+    bool mapPage;
     TextBlock? footerSize;
     Button? goButton;
     ScrollViewer? scroller;
@@ -34,6 +36,9 @@ sealed class CleanWindow : Window
         Closed += (_, _) => model.Changed -= OnChanged;
         Render();
     }
+
+    /// 휴지통 단추로 옮길 수 있는 분류
+    static readonly Category[] Trashable = [.. Categories.Cleanup, Category.BigFiles, Category.Duplicates];
 
     void OnChanged() => Render(keepScroll: true);
 
@@ -53,7 +58,13 @@ sealed class CleanWindow : Window
         }
     }
 
-    void Go(Category? c) { page = c; Render(); }
+    void Go(Category? c) { page = c; mapPage = false; Render(); }
+
+    void GoMap()
+    {
+        page = null; mapPage = true; Render();
+        if (model.MapTrail.Count == 0 && !model.Mapping) model.BuildMap();
+    }
 
     // ---------- 사이드바 ----------
 
@@ -66,10 +77,18 @@ sealed class CleanWindow : Window
         brand.Children.Add(Ui.Text(T("쓱싹", "Sseuksak"), 19, "Ink", FontWeights.Bold).With(new Thickness(12, 0, 0, 0)));
         sp.Children.Add(brand);
 
-        sp.Children.Add(NavRow("", T("요약", "Summary"), r == null ? "" : Format.Size(r.All), page == null, () => Go(null), accent: true));
+        sp.Children.Add(NavRow("", T("요약", "Summary"), r == null ? "" : Format.Size(r.All), page == null && !mapPage, () => Go(null), accent: true));
         sp.Children.Add(Ui.Text(T("정리", "Clean up"), 12.5, "Muted").With(new Thickness(12, 16, 0, 6)));
         foreach (var c in Categories.Cleanup)
-            sp.Children.Add(NavRow(Ui.Glyph(c), c.Name(), r == null ? "" : Format.Size(r.Total(c)), page == c, () => Go(c)));
+            sp.Children.Add(NavRow(Ui.Glyph(c), c.Name(), r == null ? "" : Format.Size(r.Total(c)), page == c && !mapPage, () => Go(c)));
+        sp.Children.Add(Ui.Text(T("직접 골라요", "You pick"), 12.5, "Muted").With(new Thickness(12, 16, 0, 6)));
+        foreach (var c in Categories.Picks)
+        {
+            var value = r == null ? "" : c == Category.Apps ? T($"{r.UnusedApps.Count}개", $"{r.UnusedApps.Count}") : Format.Size(r.Total(c));
+            sp.Children.Add(NavRow(Ui.Glyph(c), c == Category.Apps ? T("앱 지우기", "Uninstall apps") : c.Name(), value, page == c && !mapPage, () => Go(c)));
+        }
+        sp.Children.Add(Ui.Text(T("살펴보기", "Explore"), 12.5, "Muted").With(new Thickness(12, 16, 0, 6)));
+        sp.Children.Add(NavRow("", T("용량 지도", "Storage map"), "", mapPage, GoMap));
 
         // 지금까지 확보한 공간
         var saved = new StackPanel();
@@ -107,12 +126,11 @@ sealed class CleanWindow : Window
 
     UIElement Main()
     {
-        var body = page is { } c ? Detail(c) : Summary();
+        UIElement body = mapPage ? MapPage() : page switch { Category.Apps => AppsPage(), Category.Duplicates => DupPage(), { } c => Detail(c), null => Summary() };
         scroller = new ScrollViewer { Content = body, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Padding = new Thickness(40, 30, 40, 30) };
-        var footer = Footer();
+        UIElement? footer = mapPage ? null : page == Category.Apps ? AppsFooter() : Footer();
         var dock = new DockPanel();
-        DockPanel.SetDock(footer, Dock.Bottom);
-        dock.Children.Add(footer);
+        if (footer != null) { DockPanel.SetDock(footer, Dock.Bottom); dock.Children.Add(footer); }
         dock.Children.Add(scroller);
         return dock;
     }
@@ -226,7 +244,7 @@ sealed class CleanWindow : Window
         var g = new Grid { Width = size, Height = size, Margin = new Thickness(24, 0, 0, 0), VerticalAlignment = VerticalAlignment.Top };
         g.Children.Add(new Ellipse { Stroke = Ui.Hex("#E2E8F0"), StrokeThickness = thick, Margin = new Thickness(thick / 2) });
         double total = Math.Max(r?.All ?? 0, 1), start = 0;
-        foreach (var c in Categories.Cleanup)
+        foreach (var c in Trashable)
         {
             var part = model.Selection.Bytes(c) / total;
             if (part <= 0.0005) continue;
@@ -397,7 +415,7 @@ sealed class CleanWindow : Window
     {
         var items = model.ToMove;
         if (items.Count == 0) return;
-        var lines = Categories.Cleanup.Select(c => (c, list: items.Where(i => i.Kind.Category() == c).ToList()))
+        var lines = Trashable.Select(c => (c, list: items.Where(i => i.Kind.Category() == c).ToList()))
                                       .Where(x => x.list.Count > 0)
                                       .Select(x => $"•  {x.c.Name()}  —  {T($"{x.list.Count}개", $"{x.list.Count} items")}, {Format.Size(x.list.Sum(i => i.Size))}");
         var browsers = model.RunningBrowsers(items).ToList();

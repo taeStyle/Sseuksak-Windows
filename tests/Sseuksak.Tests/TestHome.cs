@@ -62,11 +62,11 @@ public sealed class TestHome : IDisposable
         return Directory.Exists(p) && new DirectoryInfo(p).LinkTarget != null;
     }
 
-    public Scanner Scanner(long binSize = 70_000) => new(Paths) { Now = Now, RecycleBin = () => (binSize, 3) };
+    public Scanner Scanner(long binSize = 70_000, List<InstalledApp>? apps = null) => new(Paths) { Now = Now, RecycleBin = () => (binSize, 3), InstalledApps = () => apps ?? [], Launches = () => [], IsRunning = _ => false, BigMin = 3_000_000, DupMin = 1_000_000 };
 
     /// 시험용 휴지통: 진짜 휴지통 대신 임시 폴더 안으로 옮긴다. 드라이브와 휴지통 한도는 정상으로 본다.
     public CleanContext Context(IReadOnlyList<string>? exclusions = null, Func<string, DriveKind>? drive = null,
-                                RecycleBinInfo? bin = null, Func<string, bool>? locked = null, Func<string, bool>? running = null)
+                                RecycleBinInfo? bin = null, Func<string, bool>? locked = null, Func<string, bool>? running = null, IReadOnlySet<string>? removed = null)
     {
         var fake = P("FakeTrash");
         Directory.CreateDirectory(fake);
@@ -83,6 +83,7 @@ public sealed class TestHome : IDisposable
             RecycleBinOf = _ => bin ?? new RecycleBinInfo(true, 50_000_000_000),
             IsLocked = locked ?? (_ => false),
             IsProcessRunning = running ?? (_ => false),
+            RemovedApps = removed ?? new HashSet<string>(),
         };
     }
 

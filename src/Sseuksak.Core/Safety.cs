@@ -109,6 +109,15 @@ public static class Safety
         return true;
     }
 
+    /// 앱이 남긴 폴더: AppData\Roaming·Local·LocalLow 바로 아래 {이름} 또는 {회사}\{이름}. 흔한 이름(Microsoft, Packages, Temp 등)은 거절한다.
+    public static bool IsLeftoverPath(string rel)
+    {
+        var p = Norm(rel).Split('\\');
+        if (p.Length is < 3 or > 4 || !p[0].Equals("AppData", IC)) return false;
+        if (!(p[1].Equals("Roaming", IC) || p[1].Equals("Local", IC) || p[1].Equals("LocalLow", IC))) return false;
+        return p.Skip(2).All(c => c.Length >= 2 && !AppList.CommonNames.Contains(c) && !c.StartsWith('.'));
+    }
+
     /// 마지막 확인. 사용자 폴더 밖, 시스템 경로, 허용한 폴더 자체(Whole 이 아니면), 휴지통은 거절한다.
     public static bool IsSafeToTrash(string path, Kind kind, string home)
     {
@@ -124,6 +133,9 @@ public static class Safety
         if (rel.Split('\\').Any(c => c.Equals("$Recycle.Bin", IC))) return false;
 
         if (kind is Kind.BigFile or Kind.Duplicate) return IsUserFile(path, home);
+
+        if (kind == Kind.Leftover) return IsLeftoverPath(rel);
+        if (kind == Kind.App) return false;
 
         if (kind == Kind.Installer && !InstallerExtensions.Any(e => rel.EndsWith(e, IC))) return false;
 

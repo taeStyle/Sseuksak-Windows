@@ -125,6 +125,8 @@ static class Ui
         Category.System => "#14B8A6",
         Category.Dev => "#0EA5E9",
         Category.Installers => "#6366F1",
+        Category.BigFiles => "#F59E0B",
+        Category.Duplicates => "#8B5CF6",
         _ => "#EC4899",
     };
 
